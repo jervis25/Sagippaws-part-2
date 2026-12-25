@@ -1,0 +1,707 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'sagippaws@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidApprovedRoles(roles) {
+      return roles is list &&
+        roles.size() >= 1 &&
+        roles.size() <= 3 &&
+        roles.hasOnly(['ADOPTER', 'RESCUER', 'SHELTER_STAFF']) &&
+        'ADOPTER' in roles;
+    }
+
+    function hasApprovedRole(role) {
+      return role == 'ADOPTER' || (
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        'approvedRoles' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvedRoles is list &&
+        role in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvedRoles
+      );
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.persona in ['ADOPTER', 'RESCUER', 'SHELTER_STAFF'] &&
+        (!('approvedRoles' in data) || isValidApprovedRoles(data.approvedRoles)) &&
+        isValidOptionalString(data, 'region', 80) &&
+        isValidOptionalString(data, 'province', 80) &&
+        isValidOptionalString(data, 'barangay', 100) &&
+        isValidOptionalString(data, 'city', 100) &&
+        isValidOptionalString(data, 'phone', 30) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnimalProfile(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.visibility == 'COMMUNITY' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.species in ['ASPIN', 'PUSPIN', 'OTHER'] &&
+        data.ageLabel is string && data.ageLabel.size() >= 1 && data.ageLabel.size() <= 40 &&
+        data.gender in ['MALE', 'FEMALE', 'UNKNOWN'] &&
+        data.status in ['RESCUED', 'IN_TREATMENT', 'AVAILABLE', 'RESERVED', 'ADOPTED'] &&
+        data.shelterName is string && data.shelterName.size() >= 1 && data.shelterName.size() <= 100 &&
+        data.barangay is string && data.barangay.size() >= 1 && data.barangay.size() <= 100 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+        isValidOptionalString(data, 'region', 80) &&
+        isValidOptionalString(data, 'province', 80) &&
+        isValidOptionalString(data, 'temperament', 120) &&
+        isValidOptionalString(data, 'specialNeeds', 200) &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 600 &&
+        data.vaccinated is bool &&
+        data.neutered is bool &&
+        data.shelterVerified is bool &&
+        data.photoKey is string && data.photoKey.size() >= 1 && data.photoKey.size() <= 80 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStrayReport(data) {
+      return data.reporterId is string && data.reporterId.size() <= 128 &&
+        (!('rescuerId' in data) || (data.rescuerId is string && data.rescuerId.size() <= 128)) &&
+        data.visibility == 'COMMUNITY' &&
+        data.animalType in ['ASPIN', 'PUSPIN', 'OTHER'] &&
+        data.urgency in ['CRITICAL', 'URGENT', 'MODERATE'] &&
+        data.status in ['REPORTED', 'DISPATCHED', 'EN_ROUTE', 'RESCUED', 'AT_SHELTER'] &&
+        (!('reportCategory' in data) || data.reportCategory in ['STRAY', 'INJURED', 'ABUSE']) &&
+        isValidOptionalString(data, 'region', 80) &&
+        isValidOptionalString(data, 'province', 80) &&
+        data.barangay is string && data.barangay.size() >= 1 && data.barangay.size() <= 100 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+        data.landmark is string && data.landmark.size() >= 1 && data.landmark.size() <= 160 &&
+        data.conditionNotes is string && data.conditionNotes.size() >= 1 && data.conditionNotes.size() <= 500 &&
+        data.approxLat is number && data.approxLat >= -90 && data.approxLat <= 90 &&
+        data.approxLng is number && data.approxLng >= -180 && data.approxLng <= 180 &&
+        isValidOptionalString(data, 'localPhotoUri', 300) &&
+        data.flagCount is int && data.flagCount >= 0 && data.flagCount <= 1000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdoptionApplication(data) {
+      return data.applicantId is string && data.applicantId.size() <= 128 &&
+        data.shelterOwnerId is string && data.shelterOwnerId.size() <= 128 &&
+        data.animalId is string && isValidId(data.animalId) &&
+        data.animalName is string && data.animalName.size() >= 1 && data.animalName.size() <= 60 &&
+        data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 80 &&
+        data.householdType in ['HOUSE_WITH_YARD', 'APARTMENT', 'CONDO', 'OTHER'] &&
+        data.experienceNotes is string && data.experienceNotes.size() >= 1 && data.experienceNotes.size() <= 500 &&
+        isValidOptionalString(data, 'interviewNote', 240) &&
+        data.status in ['SUBMITTED', 'UNDER_REVIEW', 'INTERVIEW', 'APPROVED', 'DECLINED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVolunteerShift(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.visibility == 'COMMUNITY' &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.shelterName is string && data.shelterName.size() >= 1 && data.shelterName.size() <= 100 &&
+        data.barangay is string && data.barangay.size() >= 1 && data.barangay.size() <= 100 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+        data.scheduleLabel is string && data.scheduleLabel.size() >= 1 && data.scheduleLabel.size() <= 80 &&
+        data.category in ['RESCUE_TRANSPORT', 'FEEDING', 'VACCINATION', 'FOSTER_CARE'] &&
+        data.maxSlots is int && data.maxSlots >= 1 && data.maxSlots <= 200 &&
+        data.filledSlots is int && data.filledSlots >= 0 && data.filledSlots <= data.maxSlots &&
+        data.shelterVerified is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShiftSignup(data) {
+      return data.shiftId is string && isValidId(data.shiftId) &&
+        data.shiftTitle is string && data.shiftTitle.size() >= 1 && data.shiftTitle.size() <= 100 &&
+        data.shelterName is string && data.shelterName.size() >= 1 && data.shelterName.size() <= 100 &&
+        data.scheduleLabel is string && data.scheduleLabel.size() >= 1 && data.scheduleLabel.size() <= 80 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCommunityPantry(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.visibility == 'COMMUNITY' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.barangay is string && data.barangay.size() >= 1 && data.barangay.size() <= 100 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+        data.scheduleLabel is string && data.scheduleLabel.size() >= 1 && data.scheduleLabel.size() <= 80 &&
+        data.neededItems is string && data.neededItems.size() >= 1 && data.neededItems.size() <= 300 &&
+        data.stockPercent is int && data.stockPercent >= 0 && data.stockPercent <= 100 &&
+        data.pantryVerified is bool &&
+        data.pledgeCount is int && data.pledgeCount >= 0 && data.pledgeCount <= 100000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPantryPledge(data) {
+      return data.pantryId is string && isValidId(data.pantryId) &&
+        data.pantryName is string && data.pantryName.size() >= 1 && data.pantryName.size() <= 100 &&
+        data.itemSummary is string && data.itemSummary.size() >= 1 && data.itemSummary.size() <= 160 &&
+        data.quantityLabel is string && data.quantityLabel.size() >= 1 && data.quantityLabel.size() <= 60 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidContentReport(data) {
+      return data.reporterId is string && data.reporterId.size() <= 128 &&
+        data.targetType in ['STRAY_REPORT', 'ANIMAL', 'PANTRY', 'OTHER'] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.reason in ['FALSE_REPORT', 'SPAM', 'CRUELTY_MEDIA', 'SCAM_SUSPECTED', 'INAPPROPRIATE'] &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 500 &&
+        data.status in ['PENDING_REVIEW', 'RESOLVED', 'DISMISSED'] &&
+        isValidTimestamp(data.createdAt) &&
+        (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+    }
+
+    // --- New Dual-Interface Modules (Additive, Backward-Compatible) ---
+
+    function isValidLostFoundPost(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.visibility == 'COMMUNITY' &&
+        data.postType in ['LOST', 'FOUND'] &&
+        data.species in ['ASPIN', 'PUSPIN', 'OTHER'] &&
+        data.petName is string && data.petName.size() >= 1 && data.petName.size() <= 60 &&
+        isValidOptionalString(data, 'region', 80) &&
+        isValidOptionalString(data, 'province', 80) &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+        data.barangay is string && data.barangay.size() >= 1 && data.barangay.size() <= 100 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 400 &&
+        data.contactHint is string && data.contactHint.size() >= 1 && data.contactHint.size() <= 120 &&
+        data.status in ['OPEN', 'REUNITED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDonationRecord(data) {
+      return data.donorId is string && data.donorId.size() <= 128 &&
+        data.visibility == 'COMMUNITY' &&
+        data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 80 &&
+        data.shelterName is string && data.shelterName.size() >= 1 && data.shelterName.size() <= 100 &&
+        data.channel in ['GCASH', 'MAYA', 'BANK_TRANSFER', 'IN_KIND'] &&
+        data.amountPhp is int && data.amountPhp >= 0 && data.amountPhp <= 1000000 &&
+        data.purpose is string && data.purpose.size() >= 1 && data.purpose.size() <= 160 &&
+        data.referenceCode is string && data.referenceCode.size() >= 1 && data.referenceCode.size() <= 60 &&
+        data.status in ['PLEDGED', 'VERIFIED'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMedicalRecord(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.visibility == 'COMMUNITY' &&
+        data.animalId is string && isValidId(data.animalId) &&
+        data.animalName is string && data.animalName.size() >= 1 && data.animalName.size() <= 60 &&
+        data.recordType in ['ANTI_RABIES', 'DEWORMING', 'KAPON', 'FIVE_IN_ONE', 'VET_CHECK'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.vetClinic is string && data.vetClinic.size() >= 1 && data.vetClinic.size() <= 100 &&
+        data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 40 &&
+        data.costPhp is int && data.costPhp >= 0 && data.costPhp <= 200000 &&
+        isValidOptionalString(data, 'notes', 300) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.senderId is string && data.senderId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.threadKey is string && data.threadKey.size() >= 1 && data.threadKey.size() <= 128 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 4 &&
+        data.participants[0] is string &&
+        data.messageRead is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidVerificationRequest(data) {
+      return data.applicantId is string && data.applicantId.size() <= 128 &&
+        data.organizationName is string && data.organizationName.size() >= 1 && data.organizationName.size() <= 100 &&
+        data.docType in ['SEC_NGO', 'LGU_VET', 'BAI_CERT', 'VOLUNTEER_ID'] &&
+        data.referenceNumber is string && data.referenceNumber.size() >= 1 && data.referenceNumber.size() <= 80 &&
+        isValidOptionalString(data, 'applicationRefId', 40) &&
+        (!('requestedRole' in data) || data.requestedRole in ['RESCUER', 'SHELTER_STAFF', '']) &&
+        isValidOptionalString(data, 'shelterBoxPay', 100) &&
+        isValidOptionalString(data, 'lgu', 100) &&
+        isValidOptionalString(data, 'barangayId', 80) &&
+        (!('validityStatus' in data) || data.validityStatus in ['VALID_FORMAT', 'NEEDS_REVIEW', '']) &&
+        isValidOptionalString(data, 'validitySummary', 240) &&
+        isValidOptionalString(data, 'notes', 300) &&
+        isValidOptionalString(data, 'reviewNote', 240) &&
+        (!('reviewInboxEmail' in data) || data.reviewInboxEmail == 'sagippaws@gmail.com') &&
+        data.status in ['PENDING_REVIEW', 'APPROVED', 'REJECTED'] &&
+        isValidTimestamp(data.createdAt) &&
+        (!('updatedAt' in data) || isValidTimestamp(data.updatedAt));
+    }
+
+    // --- /admins/{adminUid} (Read own status only; strictly server/console managed) ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+
+    // --- /users/{userId} (RA 10173 PII Isolation: owner + super admin role management) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isSignedIn() && (request.auth.uid == userId || isSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().persona == 'ADOPTER' &&
+        (!('approvedRoles' in incoming()) || incoming().approvedRoles == ['ADOPTER']) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'persona', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'persona', 'approvedRoles', 'region', 'province', 'barangay', 'city', 'phone', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            request.auth.uid == userId &&
+            hasApprovedRole(incoming().persona) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'persona', 'region', 'province', 'barangay', 'city', 'phone', 'updatedAt'])
+          ) ||
+          (
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['approvedRoles', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /shift_signups/{shiftId} {
+        allow get: if isSignedIn() && isValidId(shiftId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+          isValidId(shiftId) &&
+          request.auth.uid == userId &&
+          incoming().shiftId == shiftId &&
+          incoming().keys().hasAll(['shiftId', 'shiftTitle', 'shelterName', 'scheduleLabel', 'createdAt']) &&
+          incoming().keys().hasOnly(['shiftId', 'shiftTitle', 'shelterName', 'scheduleLabel', 'createdAt']) &&
+          isValidShiftSignup(incoming());
+        allow delete: if isSignedIn() && isValidId(shiftId) && request.auth.uid == userId;
+      }
+
+      match /pantry_pledges/{pledgeId} {
+        allow get: if isSignedIn() && isValidId(pledgeId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+          isValidId(pledgeId) &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll(['pantryId', 'pantryName', 'itemSummary', 'quantityLabel', 'createdAt']) &&
+          incoming().keys().hasOnly(['pantryId', 'pantryName', 'itemSummary', 'quantityLabel', 'createdAt']) &&
+          isValidPantryPledge(incoming());
+        allow delete: if isSignedIn() && isValidId(pledgeId) && request.auth.uid == userId;
+      }
+    }
+
+    // --- /animals/{animalId} ---
+    match /animals/{animalId} {
+      allow get: if isSignedIn() && isValidId(animalId) &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(animalId) &&
+        hasApprovedRole('SHELTER_STAFF') &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'ownerId', 'visibility', 'name', 'species', 'ageLabel', 'gender',
+          'status', 'shelterName', 'barangay', 'city', 'description',
+          'vaccinated', 'neutered', 'shelterVerified', 'photoKey',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'visibility', 'name', 'species', 'ageLabel', 'gender',
+          'status', 'shelterName', 'region', 'province', 'barangay', 'city',
+          'temperament', 'specialNeeds', 'description',
+          'vaccinated', 'neutered', 'shelterVerified', 'photoKey',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidAnimalProfile(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(animalId) &&
+        hasApprovedRole('SHELTER_STAFF') &&
+        isValidAnimalProfile(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status != 'ADOPTED' &&
+        existing().ownerId == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'ageLabel', 'status', 'temperament', 'specialNeeds',
+          'description', 'vaccinated', 'neutered', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(animalId) && existing().ownerId == request.auth.uid && hasApprovedRole('SHELTER_STAFF');
+    }
+
+    // --- /stray_reports/{reportId} ---
+    match /stray_reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) &&
+        (existing().visibility == 'COMMUNITY' || existing().reporterId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().visibility == 'COMMUNITY' || existing().reporterId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'REPORTED' &&
+        incoming().flagCount == 0 &&
+        incoming().keys().hasAll([
+          'reporterId', 'visibility', 'animalType', 'urgency', 'status',
+          'barangay', 'city', 'landmark', 'conditionNotes',
+          'approxLat', 'approxLng', 'flagCount', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'reporterId', 'rescuerId', 'visibility', 'animalType', 'urgency', 'status',
+          'reportCategory', 'region', 'province', 'barangay', 'city', 'landmark',
+          'conditionNotes', 'approxLat', 'approxLng', 'localPhotoUri', 'flagCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidStrayReport(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(reportId) &&
+        isValidStrayReport(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().visibility == existing().visibility &&
+        (
+          (
+            existing().status != 'AT_SHELTER' &&
+            existing().reporterId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['urgency', 'landmark', 'conditionNotes', 'status', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'REPORTED' &&
+            incoming().status == 'DISPATCHED' &&
+            (hasApprovedRole('RESCUER') || hasApprovedRole('SHELTER_STAFF')) &&
+            incoming().rescuerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['rescuerId', 'status', 'updatedAt'])
+          ) ||
+          (
+            existing().status != 'AT_SHELTER' &&
+            'rescuerId' in existing() &&
+            existing().rescuerId == request.auth.uid &&
+            (hasApprovedRole('RESCUER') || hasApprovedRole('SHELTER_STAFF')) &&
+            incoming().rescuerId == existing().rescuerId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'conditionNotes', 'updatedAt'])
+          ) ||
+          (
+            incoming().flagCount == existing().flagCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['flagCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(reportId) && existing().reporterId == request.auth.uid;
+    }
+
+    // --- /adoption_applications/{applicationId} ---
+    match /adoption_applications/{applicationId} {
+      allow get: if isSignedIn() && isValidId(applicationId) &&
+        (existing().applicantId == request.auth.uid || existing().shelterOwnerId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().applicantId == request.auth.uid || existing().shelterOwnerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(applicationId) &&
+        incoming().applicantId == request.auth.uid &&
+        incoming().status == 'SUBMITTED' &&
+        incoming().keys().hasAll([
+          'applicantId', 'shelterOwnerId', 'animalId', 'animalName',
+          'applicantName', 'householdType', 'experienceNotes', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'applicantId', 'shelterOwnerId', 'animalId', 'animalName',
+          'applicantName', 'householdType', 'experienceNotes', 'interviewNote', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidAdoptionApplication(incoming()) &&
+        exists(/databases/$(database)/documents/animals/$(incoming().animalId));
+      allow update: if isSignedIn() &&
+        isValidId(applicationId) &&
+        isValidAdoptionApplication(incoming()) &&
+        incoming().applicantId == existing().applicantId &&
+        incoming().shelterOwnerId == existing().shelterOwnerId &&
+        incoming().animalId == existing().animalId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status != 'APPROVED' &&
+        existing().status != 'DECLINED' &&
+        (
+          (
+            existing().shelterOwnerId == request.auth.uid &&
+            hasApprovedRole('SHELTER_STAFF') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'interviewNote', 'updatedAt'])
+          ) ||
+          (
+            existing().applicantId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['experienceNotes', 'householdType', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(applicationId) && existing().applicantId == request.auth.uid;
+    }
+
+    // --- /volunteer_shifts/{shiftId} ---
+    match /volunteer_shifts/{shiftId} {
+      allow get: if isSignedIn() && isValidId(shiftId) &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(shiftId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'ownerId', 'visibility', 'title', 'shelterName', 'barangay', 'city',
+          'scheduleLabel', 'category', 'maxSlots', 'filledSlots', 'shelterVerified',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'visibility', 'title', 'shelterName', 'barangay', 'city',
+          'scheduleLabel', 'category', 'maxSlots', 'filledSlots', 'shelterVerified',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidVolunteerShift(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(shiftId) &&
+        isValidVolunteerShift(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().visibility == existing().visibility &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'scheduleLabel', 'maxSlots', 'updatedAt'])
+          ) ||
+          (
+            (incoming().filledSlots == existing().filledSlots + 1 || incoming().filledSlots == existing().filledSlots - 1) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['filledSlots', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(shiftId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- /community_pantries/{pantryId} ---
+    match /community_pantries/{pantryId} {
+      allow get: if isSignedIn() && isValidId(pantryId) &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(pantryId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'ownerId', 'visibility', 'name', 'barangay', 'city', 'scheduleLabel',
+          'neededItems', 'stockPercent', 'pantryVerified', 'pledgeCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'visibility', 'name', 'barangay', 'city', 'scheduleLabel',
+          'neededItems', 'stockPercent', 'pantryVerified', 'pledgeCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidCommunityPantry(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(pantryId) &&
+        isValidCommunityPantry(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().visibility == existing().visibility &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'scheduleLabel', 'neededItems', 'stockPercent', 'updatedAt'])
+          ) ||
+          (
+            incoming().pledgeCount == existing().pledgeCount + 1 &&
+            incoming().stockPercent >= existing().stockPercent &&
+            incoming().stockPercent <= existing().stockPercent + 20 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['pledgeCount', 'stockPercent', 'updatedAt'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(pantryId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- /content_reports/{reportId} ---
+    match /content_reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().reporterId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'PENDING_REVIEW' &&
+        incoming().keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt']) &&
+        isValidContentReport(incoming());
+      allow update: if isSuperAdmin() &&
+        isValidId(reportId) &&
+        isValidContentReport(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().status in ['RESOLVED', 'DISMISSED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(reportId) && (existing().reporterId == request.auth.uid || isSuperAdmin());
+    }
+
+    // --- /lost_found/{itemId} ---
+    match /lost_found/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(itemId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().keys().hasAll([
+          'ownerId', 'visibility', 'postType', 'species', 'petName',
+          'city', 'barangay', 'description', 'contactHint', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'visibility', 'postType', 'species', 'petName',
+          'region', 'province', 'city', 'barangay', 'description',
+          'contactHint', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidLostFoundPost(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidLostFoundPost(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().ownerId == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'description', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(itemId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- /donations/{donationId} ---
+    match /donations/{donationId} {
+      allow get: if isSignedIn() && isValidId(donationId) &&
+        (existing().visibility == 'COMMUNITY' || existing().donorId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().visibility == 'COMMUNITY' || existing().donorId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(donationId) &&
+        incoming().donorId == request.auth.uid &&
+        incoming().status == 'PLEDGED' &&
+        incoming().keys().hasAll([
+          'donorId', 'visibility', 'donorName', 'shelterName', 'channel',
+          'amountPhp', 'purpose', 'referenceCode', 'status', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'donorId', 'visibility', 'donorName', 'shelterName', 'channel',
+          'amountPhp', 'purpose', 'referenceCode', 'status', 'createdAt'
+        ]) &&
+        isValidDonationRecord(incoming());
+      allow delete: if isSignedIn() && isValidId(donationId) && existing().donorId == request.auth.uid;
+    }
+
+    // --- /medical_records/{recordId} ---
+    match /medical_records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (existing().visibility == 'COMMUNITY' || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(recordId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'ownerId', 'visibility', 'animalId', 'animalName', 'recordType',
+          'title', 'vetClinic', 'dateLabel', 'costPhp', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'visibility', 'animalId', 'animalName', 'recordType',
+          'title', 'vetClinic', 'dateLabel', 'costPhp', 'notes', 'createdAt'
+        ]) &&
+        isValidMedicalRecord(incoming());
+      allow delete: if isSignedIn() && isValidId(recordId) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- /chat_messages/{messageId} (Real-time participant-scoped messaging) ---
+    match /chat_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) &&
+        request.auth.uid in existing().participants;
+      allow list: if isSignedIn() &&
+        request.auth.uid in existing().participants;
+      allow create: if isSignedIn() &&
+        isValidId(messageId) &&
+        incoming().senderId == request.auth.uid &&
+        request.auth.uid in incoming().participants &&
+        incoming().keys().hasAll([
+          'senderId', 'senderName', 'threadKey', 'text',
+          'participants', 'messageRead', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'senderId', 'senderName', 'threadKey', 'text',
+          'participants', 'messageRead', 'createdAt'
+        ]) &&
+        isValidChatMessage(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(messageId) &&
+        request.auth.uid in existing().participants &&
+        isValidChatMessage(incoming()) &&
+        incoming().senderId == existing().senderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['messageRead']);
+      allow delete: if isSignedIn() && isValidId(messageId) && existing().senderId == request.auth.uid;
+    }
+
+    // --- /verification_requests/{requestId} (KYC owner-private + Super Admin review) ---
+    match /verification_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().applicantId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (existing().applicantId == request.auth.uid || isSuperAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().applicantId == request.auth.uid &&
+        incoming().status == 'PENDING_REVIEW' &&
+        incoming().keys().hasAll([
+          'applicantId', 'organizationName', 'docType', 'referenceNumber', 'status', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'applicantId', 'organizationName', 'docType', 'referenceNumber',
+          'applicationRefId', 'requestedRole', 'shelterBoxPay', 'lgu', 'barangayId',
+          'validityStatus', 'validitySummary', 'notes', 'reviewInboxEmail', 'status', 'createdAt'
+        ]) &&
+        isValidVerificationRequest(incoming());
+      allow update: if isSuperAdmin() &&
+        isValidId(requestId) &&
+        isValidVerificationRequest(incoming()) &&
+        incoming().applicantId == existing().applicantId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'PENDING_REVIEW' &&
+        incoming().status in ['APPROVED', 'REJECTED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(requestId) && (existing().applicantId == request.auth.uid || isSuperAdmin());
+    }
+  }
+}

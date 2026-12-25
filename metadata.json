@@ -1,0 +1,6 @@
+{
+  "name": "SagipPaws",
+  "description": "Philippine animal welfare community platform connecting barangays, field rescuers, shelters, and adopters for real-time stray rescue coordination, volunteer shifts, community pantry tracking, and Aspin & Puspin adoption.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,366 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-private profile and persona preference (RA 10173 PII isolation).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name (1-80 chars)." },
+        "persona": {
+          "type": "string",
+          "enum": ["ADOPTER", "RESCUER", "SHELTER_STAFF"],
+          "description": "Selected community workflow lens."
+        },
+        "region": { "type": "string", "description": "Optional PH region (e.g., NCR, CALABARZON)." },
+        "province": { "type": "string", "description": "Optional PH province." },
+        "barangay": { "type": "string", "description": "Optional home barangay." },
+        "city": { "type": "string", "description": "Optional home city/municipality." },
+        "phone": { "type": "string", "description": "Optional owner-private contact number." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "persona", "createdAt", "updatedAt"]
+    },
+    "AnimalProfile": {
+      "title": "AnimalProfile",
+      "description": "Adoptable or rescued Aspin/Puspin profile visible to the community.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Creator/shelter staff Firebase Auth UID." },
+        "visibility": { "type": "string", "enum": ["COMMUNITY"] },
+        "name": { "type": "string" },
+        "species": { "type": "string", "enum": ["ASPIN", "PUSPIN", "OTHER"] },
+        "ageLabel": { "type": "string" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE", "UNKNOWN"] },
+        "status": { "type": "string", "enum": ["RESCUED", "IN_TREATMENT", "AVAILABLE", "RESERVED", "ADOPTED"] },
+        "shelterName": { "type": "string" },
+        "region": { "type": "string" },
+        "province": { "type": "string" },
+        "barangay": { "type": "string" },
+        "city": { "type": "string" },
+        "temperament": { "type": "string" },
+        "specialNeeds": { "type": "string" },
+        "description": { "type": "string" },
+        "vaccinated": { "type": "boolean" },
+        "neutered": { "type": "boolean" },
+        "shelterVerified": { "type": "boolean" },
+        "photoKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "visibility", "name", "species", "ageLabel", "gender",
+        "status", "shelterName", "barangay", "city", "description",
+        "vaccinated", "neutered", "shelterVerified", "photoKey",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StrayReport": {
+      "title": "StrayReport",
+      "description": "Real-time stray animal rescue dispatch alert with RA 10173 blurred coordinates.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "rescuerId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["COMMUNITY"] },
+        "animalType": { "type": "string", "enum": ["ASPIN", "PUSPIN", "OTHER"] },
+        "urgency": { "type": "string", "enum": ["CRITICAL", "URGENT", "MODERATE"] },
+        "status": { "type": "string", "enum": ["REPORTED", "DISPATCHED", "EN_ROUTE", "RESCUED", "AT_SHELTER"] },
+        "reportCategory": { "type": "string", "enum": ["STRAY", "INJURED", "ABUSE"] },
+        "region": { "type": "string" },
+        "province": { "type": "string" },
+        "barangay": { "type": "string" },
+        "city": { "type": "string" },
+        "landmark": { "type": "string" },
+        "conditionNotes": { "type": "string" },
+        "approxLat": { "type": "number" },
+        "approxLng": { "type": "number" },
+        "localPhotoUri": { "type": "string" },
+        "flagCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterId", "visibility", "animalType", "urgency", "status",
+        "barangay", "city", "landmark", "conditionNotes",
+        "approxLat", "approxLng", "flagCount", "createdAt", "updatedAt"
+      ]
+    },
+    "AdoptionApplication": {
+      "title": "AdoptionApplication",
+      "description": "Private adoption application visible only to the applicant and shelter owner.",
+      "type": "object",
+      "properties": {
+        "applicantId": { "type": "string" },
+        "shelterOwnerId": { "type": "string" },
+        "animalId": { "type": "string" },
+        "animalName": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "householdType": { "type": "string", "enum": ["HOUSE_WITH_YARD", "APARTMENT", "CONDO", "OTHER"] },
+        "experienceNotes": { "type": "string" },
+        "interviewNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "UNDER_REVIEW", "INTERVIEW", "APPROVED", "DECLINED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "applicantId", "shelterOwnerId", "animalId", "animalName",
+        "applicantName", "householdType", "experienceNotes", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "VolunteerShift": {
+      "title": "VolunteerShift",
+      "description": "Community rescue, feeding, vaccination, or foster shift.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["COMMUNITY"] },
+        "title": { "type": "string" },
+        "shelterName": { "type": "string" },
+        "barangay": { "type": "string" },
+        "city": { "type": "string" },
+        "scheduleLabel": { "type": "string" },
+        "category": { "type": "string", "enum": ["RESCUE_TRANSPORT", "FEEDING", "VACCINATION", "FOSTER_CARE"] },
+        "maxSlots": { "type": "integer" },
+        "filledSlots": { "type": "integer" },
+        "shelterVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "visibility", "title", "shelterName", "barangay", "city",
+        "scheduleLabel", "category", "maxSlots", "filledSlots", "shelterVerified",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ShiftSignup": {
+      "title": "ShiftSignup",
+      "description": "User-private record of joined volunteer shifts.",
+      "type": "object",
+      "properties": {
+        "shiftId": { "type": "string" },
+        "shiftTitle": { "type": "string" },
+        "shelterName": { "type": "string" },
+        "scheduleLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shiftId", "shiftTitle", "shelterName", "scheduleLabel", "createdAt"]
+    },
+    "CommunityPantry": {
+      "title": "CommunityPantry",
+      "description": "Barangay pet community pantry stock status and supply needs.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["COMMUNITY"] },
+        "name": { "type": "string" },
+        "barangay": { "type": "string" },
+        "city": { "type": "string" },
+        "scheduleLabel": { "type": "string" },
+        "neededItems": { "type": "string" },
+        "stockPercent": { "type": "integer" },
+        "pantryVerified": { "type": "boolean" },
+        "pledgeCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "visibility", "name", "barangay", "city", "scheduleLabel",
+        "neededItems", "stockPercent", "pantryVerified", "pledgeCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PantryPledge": {
+      "title": "PantryPledge",
+      "description": "User-private donation pledge history for community pantries.",
+      "type": "object",
+      "properties": {
+        "pantryId": { "type": "string" },
+        "pantryName": { "type": "string" },
+        "itemSummary": { "type": "string" },
+        "quantityLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pantryId", "pantryName", "itemSummary", "quantityLabel", "createdAt"]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "Owner-private moderation report for spam, false reports, scams, or cruelty media.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["STRAY_REPORT", "ANIMAL", "PANTRY", "OTHER"] },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string", "enum": ["FALSE_REPORT", "SPAM", "CRUELTY_MEDIA", "SCAM_SUSPECTED", "INAPPROPRIATE"] },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "details", "status", "createdAt"]
+    },
+    "LostFoundPost": {
+      "title": "LostFoundPost",
+      "description": "Community-visible lost and found pet board post.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["COMMUNITY"] },
+        "postType": { "type": "string", "enum": ["LOST", "FOUND"] },
+        "species": { "type": "string", "enum": ["ASPIN", "PUSPIN", "OTHER"] },
+        "petName": { "type": "string" },
+        "region": { "type": "string" },
+        "province": { "type": "string" },
+        "city": { "type": "string" },
+        "barangay": { "type": "string" },
+        "description": { "type": "string" },
+        "contactHint": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REUNITED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "visibility", "postType", "species", "petName",
+        "city", "barangay", "description", "contactHint", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "DonationRecord": {
+      "title": "DonationRecord",
+      "description": "Transparent PH shelter donation pledge receipt (GCash, Maya, Bank Transfer, In-Kind).",
+      "type": "object",
+      "properties": {
+        "donorId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["COMMUNITY"] },
+        "donorName": { "type": "string" },
+        "shelterName": { "type": "string" },
+        "channel": { "type": "string", "enum": ["GCASH", "MAYA", "BANK_TRANSFER", "IN_KIND"] },
+        "amountPhp": { "type": "integer" },
+        "purpose": { "type": "string" },
+        "referenceCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["PLEDGED", "VERIFIED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "donorId", "visibility", "donorName", "shelterName", "channel",
+        "amountPhp", "purpose", "referenceCode", "status", "createdAt"
+      ]
+    },
+    "MedicalRecord": {
+      "title": "MedicalRecord",
+      "description": "Digital Medical & Vaccination Passport entry transferable to adopters.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["COMMUNITY"] },
+        "animalId": { "type": "string" },
+        "animalName": { "type": "string" },
+        "recordType": { "type": "string", "enum": ["ANTI_RABIES", "DEWORMING", "KAPON", "FIVE_IN_ONE", "VET_CHECK"] },
+        "title": { "type": "string" },
+        "vetClinic": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "costPhp": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "visibility", "animalId", "animalName", "recordType",
+        "title", "vetClinic", "dateLabel", "costPhp", "createdAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Participant-scoped real-time in-app message with read receipts.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "threadKey": { "type": "string" },
+        "text": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "messageRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderId", "senderName", "threadKey", "text",
+        "participants", "messageRead", "createdAt"
+      ]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Owner-private KYC verification request for shelters, NGOs, and field rescuers.",
+      "type": "object",
+      "properties": {
+        "applicantId": { "type": "string" },
+        "organizationName": { "type": "string" },
+        "docType": { "type": "string", "enum": ["SEC_NGO", "LGU_VET", "BAI_CERT", "VOLUNTEER_ID"] },
+        "referenceNumber": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "applicantId", "organizationName", "docType", "referenceNumber", "status", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-private user profile and PII."
+    },
+    "/users/{userId}/shift_signups/{shiftId}": {
+      "schema": { "$ref": "#/entities/ShiftSignup" },
+      "description": "User's joined volunteer shifts."
+    },
+    "/users/{userId}/pantry_pledges/{pledgeId}": {
+      "schema": { "$ref": "#/entities/PantryPledge" },
+      "description": "User's community pantry donation pledges."
+    },
+    "/animals/{animalId}": {
+      "schema": { "$ref": "#/entities/AnimalProfile" },
+      "description": "Community-visible adoptable Aspin/Puspin listings."
+    },
+    "/stray_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/StrayReport" },
+      "description": "Real-time stray rescue dispatch alerts with blurred coordinates."
+    },
+    "/adoption_applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/AdoptionApplication" },
+      "description": "Adoption applications isolated to applicant and shelter owner."
+    },
+    "/volunteer_shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/VolunteerShift" },
+      "description": "Community volunteer shifts."
+    },
+    "/community_pantries/{pantryId}": {
+      "schema": { "$ref": "#/entities/CommunityPantry" },
+      "description": "Barangay pet community pantries."
+    },
+    "/content_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "Community moderation reports isolated to reporter."
+    },
+    "/lost_found/{itemId}": {
+      "schema": { "$ref": "#/entities/LostFoundPost" },
+      "description": "Community-visible Lost & Found board posts."
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/DonationRecord" },
+      "description": "Transparent PH shelter donation pledge receipts."
+    },
+    "/medical_records/{recordId}": {
+      "schema": { "$ref": "#/entities/MedicalRecord" },
+      "description": "Digital Medical & Vaccination Passport records."
+    },
+    "/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Participant-scoped real-time messages with read receipts."
+    },
+    "/verification_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Owner-private KYC verification requests for rescuers/shelters."
+    }
+  }
+}
